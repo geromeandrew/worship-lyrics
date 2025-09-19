@@ -32,9 +32,13 @@ ENV/
 *.sqlite3
 
 # Environment Variables
+# Ignore .env files anywhere
 .env
 .env.local
 .env.production
+# Explicitly ignore backend env files
+backend/.env
+backend/.env.*
 
 # Google Drive Credentials
 *credentials*.json
