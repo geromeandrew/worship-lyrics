@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { Song, SongCreate, Lineup, LineupCreate, LoginRequest, RegisterRequest, Token, User } from '../types'
+import type { Song, SongCreate, Lineup, LineupCreate, LoginRequest, RegisterRequest, Token, User, PowerPointStatus, PowerPointGenerationResult, AvailableSong } from '../types'
 
 const API_BASE_URL = 'http://localhost:8000/api'
 
@@ -80,10 +80,15 @@ export const lineupsApi = {
     const response = await api.put(`/lineups/${id}`, data)
     return response.data
   },
-  addSong: async (lineupId: number, songId: number, orderIndex: number): Promise<Lineup> => {
+  delete: async (id: number): Promise<void> => {
+    await api.delete(`/lineups/${id}`)
+  },
+  addSong: async (lineupId: number, songId: number, orderIndex: number, notes?: string, keyOverride?: string): Promise<Lineup> => {
     const response = await api.post(`/lineups/${lineupId}/songs`, {
       song_id: songId,
       order_index: orderIndex,
+      notes,
+      key_override: keyOverride,
     })
     return response.data
   },
@@ -93,6 +98,26 @@ export const lineupsApi = {
   },
   reorderSongs: async (lineupId: number, order: number[]): Promise<Lineup> => {
     const response = await api.post(`/lineups/${lineupId}/reorder`, order)
+    return response.data
+  },
+  getAvailableSongs: async (): Promise<AvailableSong[]> => {
+    const response = await api.get('/lineups/songs/available')
+    return response.data
+  },
+  generatePowerPoint: async (lineupId: number, uploadToDrive: boolean = true): Promise<PowerPointGenerationResult> => {
+    const response = await api.post(`/lineups/${lineupId}/generate-powerpoint`, null, {
+      params: { upload_to_drive: uploadToDrive }
+    })
+    return response.data
+  },
+  downloadPowerPoint: async (lineupId: number): Promise<Blob> => {
+    const response = await api.get(`/lineups/${lineupId}/download-powerpoint`, {
+      responseType: 'blob'
+    })
+    return response.data
+  },
+  getPowerPointStatus: async (lineupId: number): Promise<PowerPointStatus> => {
+    const response = await api.get(`/lineups/${lineupId}/powerpoint-status`)
     return response.data
   },
 }

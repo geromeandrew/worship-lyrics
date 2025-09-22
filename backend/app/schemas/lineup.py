@@ -29,6 +29,8 @@ class LineupBase(BaseModel):
     description: Optional[str] = None
     service_date: Optional[datetime] = None
     service_type: Optional[str] = None
+    google_drive_file_id: Optional[str] = None
+    google_drive_file_name: Optional[str] = None
     is_active: bool = True
 
 
@@ -41,6 +43,8 @@ class LineupUpdate(BaseModel):
     description: Optional[str] = None
     service_date: Optional[datetime] = None
     service_type: Optional[str] = None
+    google_drive_file_id: Optional[str] = None
+    google_drive_file_name: Optional[str] = None
     is_active: Optional[bool] = None
 
 

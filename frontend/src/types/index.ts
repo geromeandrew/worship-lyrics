@@ -43,6 +43,8 @@ export interface Lineup {
   description?: string
   service_date?: string
   service_type?: string
+  google_drive_file_id?: string
+  google_drive_file_name?: string
   is_active: boolean
   created_at: string
   updated_at?: string
@@ -83,4 +85,40 @@ export interface RegisterRequest {
 export interface Token {
   access_token: string
   token_type: string
+}
+
+export interface PowerPointStatus {
+  lineup_id: number
+  lineup_name: string
+  total_songs: number
+  songs_with_powerpoint: number
+  songs_missing_powerpoint: number
+  can_generate: boolean
+  google_drive_file_id?: string
+  google_drive_file_name?: string
+  has_generated_file: boolean
+}
+
+export interface PowerPointGenerationResult {
+  message: string
+  lineup_id: number
+  local_file_path: string
+  file_size: number
+  google_drive_file?: {
+    id: string
+    name: string
+    mimeType: string
+  }
+  download_url: string
+}
+
+export interface AvailableSong {
+  id: number
+  title: string
+  artist?: string
+  key?: string
+  tempo?: string
+  genre?: string
+  has_powerpoint: boolean
+  google_drive_file_name?: string
 }

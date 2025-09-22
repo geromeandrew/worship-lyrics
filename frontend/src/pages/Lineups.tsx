@@ -1,14 +1,17 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { lineupsApi, songsApi, exportApi } from '../services/api'
-import type { Lineup, LineupCreate, Song } from '../types'
+import { lineupsApi } from '../services/api'
+import type { Lineup, LineupCreate, AvailableSong, PowerPointStatus } from '../types'
+import { FiPlus, FiEdit2, FiTrash2, FiDownload, FiPlay, FiMusic, FiCalendar, FiClock, FiFileText, FiCheck, FiX, FiArrowUp, FiArrowDown } from 'react-icons/fi'
 
 export default function Lineups() {
   const [showForm, setShowForm] = useState(false)
   const [editingLineup, setEditingLineup] = useState<Lineup | null>(null)
   const [selectedLineup, setSelectedLineup] = useState<Lineup | null>(null)
   const [showSongSelector, setShowSongSelector] = useState(false)
+  const [generatingPowerPoint, setGeneratingPowerPoint] = useState<number | null>(null)
+  const [selectedSongsForForm, setSelectedSongsForForm] = useState<number[]>([])
   const queryClient = useQueryClient()
 
   const { data: lineups = [], isLoading } = useQuery({
@@ -16,9 +19,9 @@ export default function Lineups() {
     queryFn: () => lineupsApi.list(),
   })
 
-  const { data: songs = [] } = useQuery({
-    queryKey: ['songs'],
-    queryFn: () => songsApi.list(),
+  const { data: availableSongs = [] } = useQuery({
+    queryKey: ['available-songs'],
+    queryFn: () => lineupsApi.getAvailableSongs(),
   })
 
   const createMutation = useMutation({
@@ -26,6 +29,7 @@ export default function Lineups() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['lineups'] })
       setShowForm(false)
+      setSelectedSongsForForm([])
       reset()
     },
   })
@@ -36,7 +40,16 @@ export default function Lineups() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['lineups'] })
       setEditingLineup(null)
+      setSelectedSongsForForm([])
       reset()
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: lineupsApi.delete,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['lineups'] })
+      setSelectedLineup(null)
     },
   })
 
@@ -59,8 +72,19 @@ export default function Lineups() {
     },
   })
 
-  const exportMutation = useMutation({
-    mutationFn: exportApi.exportLineupPptx,
+  const generatePowerPointMutation = useMutation({
+    mutationFn: (lineupId: number) => lineupsApi.generatePowerPoint(lineupId, true),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['lineups'] })
+      setGeneratingPowerPoint(null)
+    },
+    onError: () => {
+      setGeneratingPowerPoint(null)
+    },
+  })
+
+  const downloadPowerPointMutation = useMutation({
+    mutationFn: lineupsApi.downloadPowerPoint,
     onSuccess: (blob, lineupId) => {
       const lineup = lineups.find(l => l.id === lineupId)
       const url = window.URL.createObjectURL(blob)
@@ -78,16 +102,24 @@ export default function Lineups() {
   const { register, handleSubmit, reset, formState: { errors } } = useForm<LineupCreate>()
 
   const onSubmit = (data: LineupCreate) => {
+    // Fix datetime parsing - convert date string to ISO datetime if provided
+    const formattedData = {
+      ...data,
+      service_date: data.service_date ? `${data.service_date}T10:00:00Z` : undefined,
+      song_ids: selectedSongsForForm
+    }
+    
     if (editingLineup) {
-      updateMutation.mutate({ id: editingLineup.id, data })
+      updateMutation.mutate({ id: editingLineup.id, data: formattedData })
     } else {
-      createMutation.mutate(data)
+      createMutation.mutate(formattedData)
     }
   }
 
   const handleEdit = (lineup: Lineup) => {
     setEditingLineup(lineup)
     setShowForm(true)
+    setSelectedSongsForForm(lineup.lineup_songs.map(ls => ls.song_id))
     reset({
       name: lineup.name,
       description: lineup.description || '',
@@ -116,19 +148,45 @@ export default function Lineups() {
     }
   }
 
-  const handleExport = (lineupId: number) => {
-    exportMutation.mutate(lineupId)
+  const handleGeneratePowerPoint = (lineupId: number) => {
+    setGeneratingPowerPoint(lineupId)
+    generatePowerPointMutation.mutate(lineupId)
+  }
+
+  const handleDownloadPowerPoint = (lineupId: number) => {
+    downloadPowerPointMutation.mutate(lineupId)
+  }
+
+  const handleDeleteLineup = (lineupId: number) => {
+    if (window.confirm('Are you sure you want to delete this lineup?')) {
+      deleteMutation.mutate(lineupId)
+    }
   }
 
   const cancelForm = () => {
     setShowForm(false)
     setEditingLineup(null)
+    setSelectedSongsForForm([])
     reset()
   }
 
-  const availableSongs = songs.filter(song => 
+  const filteredAvailableSongs = availableSongs.filter((song: AvailableSong) => 
     !selectedLineup?.lineup_songs.some(ls => ls.song_id === song.id)
   )
+
+  const handleAddSongToForm = (songId: number) => {
+    if (!selectedSongsForForm.includes(songId)) {
+      setSelectedSongsForForm([...selectedSongsForForm, songId])
+    }
+  }
+
+  const handleRemoveSongFromForm = (songId: number) => {
+    setSelectedSongsForForm(selectedSongsForForm.filter(id => id !== songId))
+  }
+
+  const getSelectedSongsForForm = () => {
+    return availableSongs.filter(song => selectedSongsForForm.includes(song.id))
+  }
 
   return (
     <div className="space-y-6">
@@ -197,6 +255,86 @@ export default function Lineups() {
               />
             </div>
 
+            {/* Song Selection Section */}
+            <div className="md:col-span-2">
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Songs for Lineup
+              </label>
+              
+              {/* Selected Songs */}
+              {getSelectedSongsForForm().length > 0 && (
+                <div className="mb-3">
+                  <h4 className="text-sm font-medium text-gray-600 mb-2">Selected Songs ({getSelectedSongsForForm().length})</h4>
+                  <div className="space-y-2 max-h-32 overflow-y-auto border rounded-md p-2 bg-gray-50">
+                    {getSelectedSongsForForm().map((song, index) => (
+                      <div key={song.id} className="flex items-center justify-between p-2 bg-white rounded border">
+                        <div className="flex items-center space-x-2">
+                          <span className="text-sm font-medium text-gray-500">#{index + 1}</span>
+                          <div>
+                            <p className="text-sm font-medium">{song.title}</p>
+                            <p className="text-xs text-gray-500">{song.artist || 'Unknown Artist'}</p>
+                          </div>
+                          {song.has_powerpoint ? (
+                            <span className="px-2 py-1 bg-green-100 text-green-800 text-xs rounded">PPTX</span>
+                          ) : (
+                            <span className="px-2 py-1 bg-yellow-100 text-yellow-800 text-xs rounded">No PPTX</span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSongFromForm(song.id)}
+                          className="text-red-600 hover:text-red-800 p-1"
+                          title="Remove song"
+                        >
+                          <FiX className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Available Songs */}
+              <div>
+                <h4 className="text-sm font-medium text-gray-600 mb-2">Available Songs</h4>
+                <div className="border rounded-md max-h-48 overflow-y-auto">
+                  {availableSongs
+                    .filter(song => !selectedSongsForForm.includes(song.id))
+                    .map((song) => (
+                    <div key={song.id} className="flex items-center justify-between p-3 border-b last:border-b-0 hover:bg-gray-50">
+                      <div className="flex items-center space-x-3">
+                        <div>
+                          <p className="text-sm font-medium">{song.title}</p>
+                          <p className="text-xs text-gray-500">
+                            {song.artist || 'Unknown Artist'}
+                            {song.key && ` • Key: ${song.key}`}
+                            {song.tempo && ` • ${song.tempo}`}
+                          </p>
+                        </div>
+                        {song.has_powerpoint ? (
+                          <span className="px-2 py-1 bg-green-100 text-green-800 text-xs rounded">PPTX</span>
+                        ) : (
+                          <span className="px-2 py-1 bg-yellow-100 text-yellow-800 text-xs rounded">No PPTX</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddSongToForm(song.id)}
+                        className="bg-primary text-white px-3 py-1 rounded text-sm hover:bg-blue-600"
+                      >
+                        <FiPlus className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                  {availableSongs.filter(song => !selectedSongsForForm.includes(song.id)).length === 0 && (
+                    <div className="p-4 text-center text-gray-500 text-sm">
+                      {selectedSongsForForm.length > 0 ? 'All songs selected' : 'No songs available'}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
             <div className="md:col-span-2 flex gap-2">
               <button
                 type="submit"
@@ -227,14 +365,25 @@ export default function Lineups() {
           <div className="bg-white p-6 rounded-lg shadow-lg max-w-2xl w-full mx-4 max-h-96 overflow-y-auto">
             <h3 className="text-lg font-semibold mb-4">Add Song to Lineup</h3>
             <div className="space-y-2">
-              {availableSongs.map((song) => (
+              {filteredAvailableSongs.map((song: AvailableSong) => (
                 <div
                   key={song.id}
                   className="flex items-center justify-between p-3 border rounded-md hover:bg-gray-50"
                 >
                   <div>
                     <p className="font-medium">{song.title}</p>
-                    <p className="text-sm text-gray-600">{song.artist || 'Unknown Artist'}</p>
+                    <p className="text-sm text-gray-600">
+                      {song.artist || 'Unknown Artist'}
+                      {song.has_powerpoint ? (
+                        <span className="ml-2 px-2 py-1 bg-green-100 text-green-800 text-xs rounded">
+                          Has PowerPoint
+                        </span>
+                      ) : (
+                        <span className="ml-2 px-2 py-1 bg-yellow-100 text-yellow-800 text-xs rounded">
+                          No PowerPoint
+                        </span>
+                      )}
+                    </p>
                   </div>
                   <button
                     onClick={() => handleAddSong(song.id)}
@@ -244,7 +393,7 @@ export default function Lineups() {
                   </button>
                 </div>
               ))}
-              {availableSongs.length === 0 && (
+              {filteredAvailableSongs.length === 0 && (
                 <p className="text-gray-500 text-center py-4">All songs are already in this lineup</p>
               )}
             </div>
@@ -296,14 +445,31 @@ export default function Lineups() {
                           {lineup.service_type}
                         </span>
                       )}
+                      {lineup.google_drive_file_id && (
+                        <span className="px-2 py-1 bg-green-100 text-green-800 text-xs rounded">
+                          <FiFileText className="inline w-3 h-3 mr-1" />
+                          PowerPoint Ready
+                        </span>
+                      )}
                       <button
                         onClick={(e) => {
                           e.stopPropagation()
                           handleEdit(lineup)
                         }}
-                        className="text-primary hover:underline text-sm"
+                        className="text-primary hover:underline text-sm p-1"
+                        title="Edit lineup"
                       >
-                        Edit
+                        <FiEdit2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleDeleteLineup(lineup.id)
+                        }}
+                        className="text-red-600 hover:underline text-sm p-1"
+                        title="Delete lineup"
+                      >
+                        <FiTrash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
@@ -328,11 +494,18 @@ export default function Lineups() {
                       Add Song
                     </button>
                     <button
-                      onClick={() => handleExport(selectedLineup.id)}
-                      disabled={exportMutation.isPending || selectedLineup.lineup_songs.length === 0}
+                      onClick={() => handleGeneratePowerPoint(selectedLineup.id)}
+                      disabled={generatingPowerPoint === selectedLineup.id || selectedLineup.lineup_songs.length === 0}
+                      className="bg-green-600 text-white px-3 py-1 rounded text-sm hover:bg-green-700 disabled:opacity-50"
+                    >
+                      {generatingPowerPoint === selectedLineup.id ? 'Generating...' : 'Generate PowerPoint'}
+                    </button>
+                    <button
+                      onClick={() => handleDownloadPowerPoint(selectedLineup.id)}
+                      disabled={downloadPowerPointMutation.isPending || selectedLineup.lineup_songs.length === 0}
                       className="bg-primary text-white px-3 py-1 rounded text-sm hover:bg-blue-600 disabled:opacity-50"
                     >
-                      {exportMutation.isPending ? 'Exporting...' : 'Export PPTX'}
+                      {downloadPowerPointMutation.isPending ? 'Downloading...' : 'Download PPTX'}
                     </button>
                   </div>
                 </div>

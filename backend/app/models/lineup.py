@@ -12,6 +12,8 @@ class Lineup(Base):
     description = Column(Text, nullable=True)
     service_date = Column(DateTime, nullable=True)
     service_type = Column(String(100), nullable=True)  # Sunday Service, Youth, etc.
+    google_drive_file_id = Column(String(255), nullable=True)  # Generated PowerPoint file ID
+    google_drive_file_name = Column(String(255), nullable=True)  # Generated PowerPoint filename
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
